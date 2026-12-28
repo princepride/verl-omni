@@ -260,6 +260,27 @@ class DiffusionRolloutConfig(BaseConfig):
         """Convert the rollout backend to vLLM-Omni's canonical config form."""
         return {"default": {"backend": self.rollout_attn_backend}}
 
+    def _validate_cps_window(self) -> None:
+        algo = self.algo
+        if algo is None or algo.sde_type != "cps" or algo.sde_window_size is None:
+            return
+        steps = self.pipeline.num_inference_steps
+        window = algo.sde_window_range
+        # Deterministic replay consumes the clean endpoint without optimizing its log probability.
+        if (
+            algo.noise_level == 0
+            and not self.calculate_log_probs
+            and algo.sde_window_size == steps
+            and tuple(window or ()) == (0, steps)
+        ):
+            return
+        if not window or window[1] >= steps:
+            raise ValueError(
+                "The final CPS denoising step adds no noise and cannot be a training timestep. "
+                "Use a window ending below pipeline.num_inference_steps, or capture the entire "
+                f"trajectory with noise_level=0 and calculate_log_probs=false. Got {window=} and {steps=}."
+            )
+
     def __post_init__(self):
         """Validate the diffusion rollout config"""
         if self.max_prompt_embed_length is not None and self.max_prompt_embed_length <= 0:
@@ -277,17 +298,7 @@ class DiffusionRolloutConfig(BaseConfig):
         if self.prompt_embed_cache_size <= 0:
             raise ValueError(f"prompt_embed_cache_size must be positive, got {self.prompt_embed_cache_size}.")
 
-        algo = self.algo
-        if algo is not None and algo.sde_type == "cps" and algo.sde_window_size is not None:
-            num_inference_steps = self.pipeline.num_inference_steps
-            window_range = algo.sde_window_range
-            if not window_range or window_range[1] >= num_inference_steps:
-                raise ValueError(
-                    "The final CPS denoising step adds no noise and cannot be a training timestep: when "
-                    "algo.sde_type is 'cps' and algo.sde_window_size is set, algo.sde_window_range must be set "
-                    f"with an end below pipeline.num_inference_steps ({num_inference_steps}), "
-                    f"got sde_window_range={None if window_range is None else list(window_range)}."
-                )
+        self._validate_cps_window()
 
         if self.pipeline_model_parallel_size > 1:
             if self.name == "vllm_omni":

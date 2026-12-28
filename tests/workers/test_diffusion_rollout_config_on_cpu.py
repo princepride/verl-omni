@@ -56,3 +56,25 @@ def test_window_with_noise_on_every_step_is_accepted(sde_type, sde_window_range)
     config = _windowed_rollout_config(sde_type, sde_window_range)
 
     assert list(config.algo.sde_window_range) == sde_window_range
+
+
+@pytest.mark.parametrize(
+    "noise,log_probs,size,window",
+    [(0.1, False, 4, [0, 4]), (0, True, 4, [0, 4]), (0, False, 3, [1, 4]), (0, False, 4, [0, 5])],
+)
+def test_cps_endpoint_requires_full_deterministic_replay(noise, log_probs, size, window):
+    with pytest.raises(ValueError, match="final CPS denoising step"):
+        omega_conf_to_dataclass(
+            {
+                "name": "vllm_omni",
+                "calculate_log_probs": log_probs,
+                "pipeline": {"num_inference_steps": 4},
+                "algo": {
+                    "sde_type": "cps",
+                    "noise_level": noise,
+                    "sde_window_size": size,
+                    "sde_window_range": window,
+                },
+            },
+            dataclass_type=DiffusionRolloutConfig,
+        )

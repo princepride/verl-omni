@@ -600,7 +600,7 @@ class TestTDMEngineLossRouting:
     def test_non_finite_loss_checks_all_reduce(self, monkeypatch):
         from types import SimpleNamespace
 
-        from verl_omni.pipelines.sd3_tdm import actor_update
+        from verl_omni.pipelines.distillation import ensure_finite_loss
 
         calls = []
 
@@ -611,7 +611,7 @@ class TestTDMEngineLossRouting:
         monkeypatch.setattr(torch.distributed, "all_reduce", fake_all_reduce)
         engine = SimpleNamespace(get_data_parallel_group=lambda: object())
         with pytest.raises(FloatingPointError, match="TDM loss is non-finite"):
-            actor_update._ensure_finite_loss(torch.tensor(1.0), engine, "TDM loss is non-finite")
+            ensure_finite_loss(torch.tensor(1.0), engine, "TDM loss is non-finite")
         assert calls == [torch.distributed.ReduceOp.MIN]
 
     def test_fake_phase_routes_through_loss_function(self, monkeypatch):
